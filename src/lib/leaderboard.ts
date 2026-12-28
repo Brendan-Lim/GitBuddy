@@ -17,6 +17,10 @@ export function readmeSnippet(login: string, theme: "dark" | "light" = "dark"): 
 export interface Board {
   top: RankedEntry[];
   total: number;
+  /** Position of the first entry in `top`, from 0. */
+  offset: number;
+  /** Whether more entries follow `top`. */
+  hasMore: boolean;
   /** The requested user's entry, when `user` was passed (null: not ranked). */
   me?: RankedEntry | null;
 }
@@ -46,8 +50,14 @@ async function parse<T>(res: Response): Promise<T> {
   return body as T;
 }
 
-export async function fetchBoard(limit = 50, user?: string | null, signal?: AbortSignal, league?: League | null): Promise<Board> {
-  const q = `limit=${limit}${user ? `&user=${encodeURIComponent(user)}` : ""}${league ? `&league=${league}` : ""}`;
+export async function fetchBoard(
+  limit = 50,
+  user?: string | null,
+  signal?: AbortSignal,
+  league?: League | null,
+  offset = 0,
+): Promise<Board> {
+  const q = `limit=${limit}${user ? `&user=${encodeURIComponent(user)}` : ""}${league ? `&league=${league}` : ""}${offset ? `&offset=${offset}` : ""}`;
   return parse<Board>(await fetch(`/api/leaderboard?${q}`, { signal }));
 }
 

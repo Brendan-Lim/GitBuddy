@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Award, Check, Copy, ExternalLink, Flame, Loader2, Lock, Medal, Radio, Trophy } from "lucide-react";
 import GithubIcon from "../components/GithubIcon";
 import { SiteFooter, SiteNav } from "../components/SiteChrome";
@@ -25,8 +25,18 @@ import {
 
 const LIMIT = 50;
 
+function retryBoard(n: number, e: Error): boolean {
+  return !(e instanceof LeaderboardApiError && e.status === 503) && n < 2;
+}
+
 function avatar(url: string, size = 80): string {
   return url + (url.includes("?") ? "&" : "?") + `s=${size}`;
+}
+
+/** Joins pages into one list. The first page is the freshest, so it wins when someone is on two pages. */
+function joinPages(pages: RankedEntry[][]): RankedEntry[] {
+  const seen = new Set<string>();
+  return pages.flat().filter((e) => !seen.has(e.login) && seen.add(e.login));
 }
 
 function RankBadge({ rank }: { rank: number }) {
@@ -311,8 +321,35 @@ export default function LeaderboardPage() {
     refetchInterval: 20_000,
     refetchIntervalInBackground: false,
     meta: { persist: false },
-    retry: (n, e) => !(e instanceof LeaderboardApiError && e.status === 503) && n < 2,
+    retry: retryBoard,
   });
+
+  // Rows below the first page, fetched by "Load more". Only the first page refreshes every 20 s.
+  const more = useInfiniteQuery({
+    queryKey: ["leaderboard", "more", LIMIT, league],
+    queryFn: ({ signal, pageParam }) => fetchBoard(LIMIT, null, signal, league, pageParam),
+    initialPageParam: LIMIT,
+    getNextPageParam: (last) => (last.hasMore ? last.offset + LIMIT : undefined),
+    // Nothing to load until the button is pressed; after that, refresh along with the board (e.g. after a check).
+    enabled: (query) => query.state.data !== undefined,
+    staleTime: 0,
+    meta: { persist: false },
+    retry: retryBoard,
+  });
+
+  // When someone enters or leaves the first page, the rows below shift: load them again so nobody is missing.
+  const { refetch: refetchMore } = more;
+  const hasMoreRows = !!more.data;
+  const firstPage = board.data?.top.map((e) => e.login).sort().join() ?? null;
+  const seen = useRef({ league, firstPage });
+  useEffect(() => {
+    const before = seen.current;
+    if (firstPage === null) return;
+    seen.current = { league, firstPage };
+    if (hasMoreRows && before.firstPage !== null && before.league === league && before.firstPage !== firstPage) {
+      void refetchMore({ cancelRefetch: false });
+    }
+  }, [league, firstPage, hasMoreRows, refetchMore]);
 
   // Your entry and the total don't depend on the league: keep them while another one loads or fails.
   const [latest, setLatest] = useState(board.data);
@@ -348,11 +385,13 @@ export default function LeaderboardPage() {
 
   const me = result?.entry.login ?? login?.toLowerCase() ?? null;
   const top = board.data?.top ?? [];
-  const meInTop = !!me && top.some((e) => e.login === me);
+  const rows = joinPages([top, ...(more.data?.pages ?? []).map((p) => p.top)]);
+  const canLoadMore = more.data ? more.hasNextPage : !!board.data?.hasMore;
+  const meInRows = !!me && rows.some((e) => e.login === me);
   // Freshest first: the board (refreshes every 20 s), then the last check.
   const myEntry = (me && top.find((e) => e.login === me)) || (latest?.me?.login === me && latest?.me) || result?.entry || null;
   // Below a league's rows, your own row belongs only if you are in that league.
-  const showMine = !!myEntry && !meInTop && (!league || myEntry.league === league);
+  const showMine = !!myEntry && !meInRows && (!league || myEntry.league === league);
   const notConfigured = board.error instanceof LeaderboardApiError && board.error.status === 503;
   const err =
     localError ??
@@ -481,7 +520,7 @@ export default function LeaderboardPage() {
         <section className="lb-board" aria-labelledby="lb-board-title">
           <div className="lb-board__head">
             <h2 id="lb-board-title">
-              Top {LIMIT}
+              Top {LIMIT * (1 + (more.data?.pages.length ?? 0))}
               {league && ` in ${LEAGUE_LABELS[league]}`}
             </h2>
             <span className="lb-live">
@@ -510,19 +549,35 @@ export default function LeaderboardPage() {
           ) : top.length === 0 ? (
             <p className="lb-empty">No one is on the board yet. Check your rank and be the first.</p>
           ) : (
-            <ol className="lb-list">
-              {top.map((e) => (
-                <Row key={e.login} entry={e} me={e.login === me} />
-              ))}
-              {showMine && (
-                <>
-                  <li className="lb-gap" aria-hidden>
-                    ···
-                  </li>
-                  <Row entry={myEntry} me />
-                </>
+            <>
+              <ol className="lb-list">
+                {rows.map((e) => (
+                  <Row key={e.login} entry={e} me={e.login === me} />
+                ))}
+                {showMine && (
+                  <>
+                    <li className="lb-gap" aria-hidden>
+                      ···
+                    </li>
+                    <Row entry={myEntry} me />
+                  </>
+                )}
+              </ol>
+              <p className="sr-only" role="status">
+                {more.data && `Showing ${formatNumber(rows.length)} developers`}
+              </p>
+              {more.isFetchNextPageError && (
+                <p className="lb-error lb-more-error" role="alert">
+                  Couldn't load more developers. Please try again.
+                </p>
               )}
-            </ol>
+              {canLoadMore && (
+                <button type="button" className="btn lb-more" disabled={more.isFetchingNextPage} onClick={() => void more.fetchNextPage()}>
+                  {more.isFetchingNextPage && <Loader2 className="spin" size={15} aria-hidden />}
+                  {more.isFetchingNextPage ? "Loading…" : "Load more"}
+                </button>
+              )}
+            </>
           )}
         </section>
         <div ref={cardRef} className={`lb-me-wrap${myEntry ? " has-entry" : ""}`}>

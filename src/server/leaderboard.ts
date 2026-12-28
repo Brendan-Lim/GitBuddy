@@ -175,20 +175,36 @@ export function rankAll(entries: Entry[]): RankedEntry[] {
   return rankEntries(entries);
 }
 
+export interface BoardPage {
+  top: RankedEntry[];
+  total: number;
+  offset: number;
+  hasMore: boolean;
+  me?: RankedEntry | null;
+}
+
 /**
  * Public view of the board; with `user`, also that user's entry (null if not ranked).
  * With `league`, `top` holds only that league. Ranks, `total` and `me` stay those of the whole board.
+ * `offset` skips that many entries (of the league, if any); `hasMore` says whether others follow `top`.
  */
 export async function readBoard(
   store: Store,
   limit: number,
   user?: string,
   league?: League,
-): Promise<{ top: RankedEntry[]; total: number; me?: RankedEntry | null }> {
+  offset = 0,
+): Promise<BoardPage> {
   const n = Math.min(50, Math.max(1, Math.floor(limit) || 10));
   const ranked = rankAll(await store.all());
   const shown = league ? ranked.filter((e) => e.league === league) : ranked;
-  const board: { top: RankedEntry[]; total: number; me?: RankedEntry | null } = { top: shown.slice(0, n), total: ranked.length };
+  const start = Math.min(shown.length, Math.max(0, Math.floor(offset) || 0));
+  const board: BoardPage = {
+    top: shown.slice(start, start + n),
+    total: ranked.length,
+    offset: start,
+    hasMore: start + n < shown.length,
+  };
   if (user) board.me = ranked.find((e) => e.login === user.toLowerCase()) ?? null;
   return board;
 }

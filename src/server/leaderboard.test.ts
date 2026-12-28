@@ -158,6 +158,44 @@ describe("ranking", () => {
     expect(board.me).toMatchObject({ login: all[0].login, rank: 1 });
   });
 
+  it("pages through the board with an offset", async () => {
+    const { store } = setup();
+    for (let i = 0; i < 60; i++) {
+      await store.upsert({ login: `u${i}`, displayLogin: `u${i}`, name: null, avatarUrl: "x", ...activity(i) });
+    }
+    const first = await readBoard(store, 50);
+    const second = await readBoard(store, 50, undefined, undefined, 50);
+    expect(first).toMatchObject({ total: 60, offset: 0, hasMore: true });
+    expect(second).toMatchObject({ total: 60, offset: 50, hasMore: false });
+    expect([...first.top, ...second.top].map((e) => e.rank)).toEqual(Array.from({ length: 60 }, (_, i) => i + 1));
+    // A full last page has nothing after it.
+    expect(await readBoard(store, 30, undefined, undefined, 30)).toMatchObject({ hasMore: false });
+  });
+
+  it("clamps the offset", async () => {
+    const { store } = setup();
+    for (let i = 0; i < 5; i++) {
+      await store.upsert({ login: `u${i}`, displayLogin: `u${i}`, name: null, avatarUrl: "x", ...activity(i) });
+    }
+    const page = (offset: number) => readBoard(store, 2, undefined, undefined, offset);
+    for (const offset of [-3, NaN, 0.9]) expect(await page(offset)).toMatchObject({ offset: 0, top: [{ rank: 1 }, { rank: 2 }] });
+    for (const offset of [99, Infinity]) expect(await page(offset)).toMatchObject({ offset: 5, top: [], hasMore: false });
+  });
+
+  it("applies the offset within a league", async () => {
+    const { store } = setup();
+    for (let i = 0; i < 60; i++) {
+      await store.upsert({ login: `u${i}`, displayLogin: `u${i}`, name: null, avatarUrl: "x", ...activity(i) });
+    }
+    const all = rankAll(await store.all());
+    const { league } = all[all.length - 1];
+    const same = all.filter((e) => e.league === league);
+    const board = await readBoard(store, 50, undefined, league, 1);
+    expect(board.top.map((e) => e.rank)).toEqual(same.slice(1, 51).map((e) => e.rank));
+    expect(board).toMatchObject({ total: 60, offset: 1, hasMore: same.length > 51 });
+    expect((await readBoard(store, same.length - 1, undefined, league)).hasMore).toBe(true);
+  });
+
   it("clamps the board size", async () => {
     const { store } = setup();
     for (let i = 0; i < 60; i++) {
