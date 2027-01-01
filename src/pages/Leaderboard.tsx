@@ -420,7 +420,7 @@ export default function LeaderboardPage() {
         <section className="lb-board" aria-labelledby="lb-board-title">
           <div className="lb-board__head">
             <h2 id="lb-board-title">
-              Top {LIMIT * (1 + (more.data?.pages.length ?? 0))}
+              Top {more.data ? rows.length : LIMIT}
               {league && ` in ${LEAGUE_LABELS[league]}`}
             </h2>
             <span className="lb-live">

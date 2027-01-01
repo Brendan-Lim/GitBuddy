@@ -172,6 +172,7 @@ describe("LeaderboardPage", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Load more" }));
       await waitFor(() => expect(ranks()).toEqual(upTo(120)));
+      expect(screen.getByRole("heading", { name: "Top 120" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
       expect(fetchMock.mock.calls.map(([url]) => new URL(url, "https://gitbuddy.test").searchParams.get("offset"))).toEqual([null, "50", "100"]);
     });
