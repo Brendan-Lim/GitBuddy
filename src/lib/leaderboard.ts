@@ -1,4 +1,4 @@
-import type { CheckResult, RankedEntry } from "../server/leaderboard";
+import type { BadgeAward, Board, CheckResult, RankedEntry, RankedEntryWithMovement } from "../server/leaderboard";
 import type { League } from "../server/scoring";
 import { authClient } from "./authClient";
 
@@ -21,7 +21,7 @@ export {
 } from "../server/scoring";
 export type { TierState } from "../server/scoring";
 export type { Badge, BadgeFamily, BadgeIcon, BadgeId, BadgeProgress, BadgeTier, League, PulsePart } from "../server/scoring";
-export type { CheckResult, RankedEntry };
+export type { BadgeAward, Board, CheckResult, RankedEntry, RankedEntryWithMovement };
 
 export const SITE_URL = "https://gitbuddy-project.vercel.app";
 
@@ -29,17 +29,6 @@ export const SITE_URL = "https://gitbuddy-project.vercel.app";
 export function readmeSnippet(login: string, theme: "dark" | "light" = "dark"): string {
   const q = `user=${encodeURIComponent(login)}${theme === "light" ? "&theme=light" : ""}`;
   return `[![GitBuddy rank](${SITE_URL}/api/card?${q})](${SITE_URL}/leaderboard)`;
-}
-
-export interface Board {
-  top: RankedEntry[];
-  total: number;
-  /** Position of the first entry in `top`, from 0. */
-  offset: number;
-  /** Whether more entries follow `top`. */
-  hasMore: boolean;
-  /** The requested user's entry, when `user` was passed (null: not ranked). */
-  me?: RankedEntry | null;
 }
 
 export class LeaderboardApiError extends Error {
